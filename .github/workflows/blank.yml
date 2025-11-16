@@ -1,0 +1,113 @@
+# app.py
+import dash, dash_bootstrap_components as dbc, sqlite3, requests, json
+from dash import html, dcc, Input, Output, State
+
+app = dash.Dash(__name__, external_stylesheets=[dbc.themes.LUX])
+
+# ---------- SQLite helper ----------
+def init_db():
+    con = sqlite3.connect("track.db")
+    cur = con.cursor()
+    cur.execute("""CREATE TABLE IF NOT EXISTS hits(url TEXT PRIMARY KEY, count INTEGER)""")
+    con.commit()
+    con.close()
+init_db()
+
+# ---------- Layout ----------
+app.layout = dbc.Container([
+    dcc.Tabs([
+        dcc.Tab(label="Crawler Blocker", children=[
+            html.H4("AI Labyrinth hidden links (copy to page)"),
+            dcc.Textarea(id="labyrinth-links", style={"width":"100%","height":"120px"},
+                         value='<a href="/.well-known/ai-labyrinth" rel="nofollow" style="display:none"></a>')  # @2 @4
+        ]),
+        dcc.Tab(label="Invisible Watermark", children=[
+            html.H4("Text watermark (EncypherAI)"),
+            dcc.Textarea(id="plain-text", placeholder="Enter text…", style={"width":"100%","height":"100px"}),
+            dbc.Button("Add metadata", id="wm-btn", color="primary", className="mt-2"),
+            html.Pre(id="wm-output", className="border p-2 mt-2")
+        ]),
+        dcc.Tab(label="Content Tracker", children=[
+            html.H4("Register a URL you own"),
+            dcc.Input(id="url-in", placeholder="https://example.com/asset.jpg", type="url",
+                      style={"width":"80%"}),
+            dbc.Button("Track", id="track-btn", color="success", className="ml-2"),
+            html.Div(id="track-msg", className="mt-2"),
+            html.H5("Detected matches (simulated)"),
+            html.Ul(id="hits-list")
+        ])
+    ])
+], fluid=True)
+
+# ---------- Callbacks ----------
+@app.callback(
+    Output("wm-output", "children"),
+    Input("wm-btn", "n_clicks"),
+    State("plain-text", "value"))
+def add_watermark(n, txt):
+    if not n or not txt:
+        return ""
+    # EncypherAI invisible metadata (Unicode variation selectors) @1
+    payload = {"text": txt, "key": "demo"}
+    resp = requests.post("https://api.encypherai.com/embed", json=payload)  # placeholder endpoint
+    if resp.status_code == 200:
+        return resp.json().get("watermarked_text", "️ failed")
+    return "️ API error"
+
+@app.callback(
+    Output("track-msg", "children"),
+    Output("hits-list", "children"),
+    Input("track-btn", "n_clicks"),
+    State("url-in", "value"))
+def track_url(n, url):
+    if not n or not url:
+        return "", []
+    con = sqlite3.connect("track.db")
+    cur = con.cursor()
+    cur.execute("INSERT OR REPLACE INTO hits(url, count) VALUES(?, COALESCE((SELECT count FROM hits WHERE url=?),0)+1)",
+                (url, url))
+    con.commit()
+    cur.execute("SELECT url, count FROM hits")
+    rows = cur.fetchall()
+    con.close()
+    items = [html.Li(f"{u} – seen {c} ×") for u, c in rows]
+    return f" Registered {url}", items
+
+if __name__ == "__main__":
+    app.run_server(debug=True)
+# This is a basic workflow to help you get started with Actions
+
+name: CI
+
+# Controls when the workflow will run
+on:
+  # Triggers the workflow on push or pull request events but only for the "main" branch
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+  # Allows you to run this workflow manually from the Actions tab
+  workflow_dispatch:
+
+# A workflow run is made up of one or more jobs that can run sequentially or in parallel
+jobs:
+  # This workflow contains a single job called "build"
+  build:
+    # The type of runner that the job will run on
+    runs-on: ubuntu-latest
+
+    # Steps represent a sequence of tasks that will be executed as part of the job
+    steps:
+      # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
+      - uses: actions/checkout@v4
+
+      # Runs a single command using the runners shell
+      - name: Run a one-line script
+        run: echo Hello, world!
+
+      # Runs a set of commands using the runners shell
+      - name: Run a multi-line script
+        run: |
+          echo Add other actions to build,
+          echo test, and deploy your project.
